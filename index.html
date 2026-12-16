@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; connect-src 'self'; form-action 'none'">
+<title>Teleprompter</title>
+<meta name="description" content="Record yourself while reading a scrolling script. Runs on your phone, works offline, uploads nothing.">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{color-scheme:dark;--panel:#231d28;--line:#4a3f52;--ink:#f7f2f5;--dim:#c0b4c4;--rec:#e5383b;--go:#f3d9e0;--t:env(safe-area-inset-top,0px);--b:env(safe-area-inset-bottom,0px);--l:env(safe-area-inset-left,0px);--r:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:#000}
+body{color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#live.front{transform:scaleX(-1)}
+#prompt{position:fixed;top:0;left:0;right:0;height:46%;padding:0 calc(16px + var(--r)) 0 calc(16px + var(--l));overflow:hidden;background:rgb(0 0 0/.5);touch-action:none;user-select:none;-webkit-user-select:none}
+#text{margin:auto;font-weight:600;line-height:1.35;white-space:pre-wrap;overflow-wrap:break-word;will-change:transform}
+#mark{position:absolute;left:var(--l);border:8px solid transparent;border-left-color:var(--rec)}
+#count{position:fixed;inset:0;display:grid;place-items:center;font-size:40vmin;font-weight:700;text-shadow:0 0 40px #000;pointer-events:none}
+#foot{position:fixed;left:0;right:0;bottom:0;padding:12px calc(14px + var(--r)) calc(14px + var(--b)) calc(14px + var(--l));display:grid;gap:10px;background:linear-gradient(transparent,rgb(0 0 0/.75) 35%)}
+#msg{text-align:center;text-shadow:0 1px 3px #000;min-height:1.45em}
+#msg.bad{color:#ffc2c2}
+.row{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap}
+button,select,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-height:48px}
+button{cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.45}
+button.go{background:var(--go);border-color:var(--go);color:#26151b;font-weight:600}
+#rec{background:var(--rec);border-color:#fff;border-width:3px;font-weight:700;min-height:64px;padding:0 26px;border-radius:32px;font-variant-numeric:tabular-nums}
+:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+dialog{width:min(560px,100%);max-width:none;max-height:100%;height:100%;margin:0 auto;border:0;padding:calc(16px + var(--t)) calc(16px + var(--r)) calc(20px + var(--b)) calc(16px + var(--l));background:var(--panel);color:var(--ink);overflow-y:auto}
+dialog[open]{display:flex;flex-direction:column;gap:16px}
+dialog header{display:flex;justify-content:space-between;align-items:center}
+h2{font-size:21px;margin:0}
+dialog button,dialog select,dialog textarea{background:#17131a}
+dialog button.go{background:var(--go)}
+label{display:grid;gap:6px;color:var(--dim)}
+label.check{display:flex;gap:10px;align-items:center;min-height:44px}
+textarea{width:100%;min-height:34vh;resize:vertical;line-height:1.5}
+select{width:100%}
+input[type=range]{width:100%;height:36px}
+input{accent-color:var(--rec)}
+input[type=checkbox]{width:22px;height:22px}
+p{margin:0;color:var(--dim)}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+li{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:10px}
+li span{overflow-wrap:anywhere}li small{display:block;color:var(--dim)}
+@media(orientation:landscape){#prompt{height:52%}textarea{min-height:40vh}}
+</style>
+</head>
+<body>
+<video id="live" autoplay muted playsinline></video>
+<div id="prompt"><div id="text"></div><div id="mark"></div></div>
+<video id="review" controls playsinline hidden></video>
+<div id="count" hidden></div>
+<div id="foot">
+  <div id="msg" role="status"></div>
+  <div class="row" id="shoot">
+    <button id="openScript">Script</button>
+    <button id="rec">Start camera</button>
+    <button id="openTakes">Takes</button>
+  </div>
+  <div class="row" id="extra">
+    <button id="scroll">Rehearse</button>
+    <button id="rewind">Back to top</button>
+    <button id="swap">Flip camera</button>
+  </div>
+  <div class="row" id="after" hidden>
+    <button id="save" class="go">Save to phone</button>
+    <button id="share">Share</button>
+    <button id="del">Delete</button>
+    <button id="back">Back to camera</button>
+  </div>
+</div>
+
+<dialog id="scriptBox">
+  <header><h2>Script and settings</h2><button class="go" data-close>Done</button></header>
+  <label>Script<textarea id="script"></textarea></label>
+  <p id="stats"></p>
+  <label><span>Speed: <b id="wpmV"></b> words a minute</span><input id="wpm" type="range" min="60" max="240" step="5" value="130"></label>
+  <label><span>Text size: <b id="sizeV"></b></span><input id="size" type="range" min="18" max="64" step="1" value="30"></label>
+  <label><span>Text width: <b id="widthV"></b>%</span><input id="width" type="range" min="40" max="100" step="5" value="90"></label>
+  <label>Video size<select id="quality"><option value="best">Best: 1080p, about 90 MB a minute</option><option value="small">Smaller: 720p, about 30 MB a minute</option></select></label>
+  <label>Countdown<select id="delay"><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="0">None</option></select></label>
+  <label>Microphone<select id="mic"><option value="">Phone decides</option></select></label>
+  <label class="check"><input id="flip" type="checkbox">Mirror the text, for a glass prompter</label>
+</dialog>
+
+<dialog id="takesBox">
+  <header><h2>Takes</h2><button class="go" data-close>Done</button></header>
+  <p id="space"></p>
+  <ul id="list"></ul>
+  <p>Takes stay inside this browser until you save them to the phone. To put one in Google Drive: save it, then in the Drive app tap +, Upload, and pick it from Downloads.</p>
+</dialog>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const KEYS = ['script','wpm','size','width','quality','delay','mic','flip'];
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const mb = n => n < 1e5 ? Math.ceil(n / 1e3) + ' KB' : n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : (n / 1e6).toFixed(n < 1e7 ? 1 : 0) + ' MB';
+const say = (t, bad) => { $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; };
+let state = 'idle';           // idle | counting | recording | finishing | review
+let stream = null, recorder = null, format = '', camRun = 0, starting = false, facing = 'user';
+let y = 0, rolling = false, last = 0, startedAt = 0, timer = 0, lock = null, current = null;
+
+// ---------- settings ----------
+let saved = {};
+try { saved = JSON.parse(localStorage.prompter || '{}'); } catch {}
+$('script').value = saved.script ?? 'Tap Script to paste your own words here.\n\nThe text moves up past the red arrow, just under the front camera, so your eyes stay near the lens.\n\nTap this text to pause or resume it. Drag it to move it by hand.';
+for (const k of KEYS.slice(1)) if (saved[k] !== undefined) { if (k === 'flip') $(k).checked = saved[k]; else $(k).value = saved[k]; }
+facing = saved.facing || 'user';
+function persist() {
+  const o = {facing};
+  for (const k of KEYS) o[k] = k === 'flip' ? $(k).checked : $(k).value;
+  if (!o.mic && $('mic').length < 2) o.mic = saved.mic;   // the list is empty until the camera has started
+  saved = o;
+  try { localStorage.prompter = JSON.stringify(o); } catch {}
+}
+const words = () => ($('script').value.match(/\S+/g) || []).length;
+const lead = () => $('prompt').clientHeight * .28;
+function place() {
+  y = Math.max(0, Math.min(y, $('text').offsetHeight));
+  $('text').style.transform = `translateY(${lead() - y}px)` + ($('flip').checked ? ' scaleX(-1)' : '');
+  $('mark').style.top = lead() + $('size').value * .675 - 8 + 'px';
+}
+function layout() {
+  $('text').textContent = $('script').value;
+  $('text').style.fontSize = $('size').value + 'px';
+  $('text').style.width = $('width').value + '%';
+  for (const k of ['wpm','size','width']) $(k + 'V').textContent = $(k).value;
+  $('stats').textContent = `${words()} words, about ${clock(words() / $('wpm').value * 60)}`;
+  place();
+}
+for (const k of KEYS) $(k).addEventListener('input', () => { persist(); layout(); });
+
+// ---------- moving text ----------
+function tick(now) {
+  if (rolling) {
+    y += Math.min(.25, (now - last) / 1000) * $('text').offsetHeight / Math.max(1, words() / $('wpm').value * 60);
+    place();
+    if (y >= $('text').offsetHeight) roll(false);
+  }
+  last = now;
+  requestAnimationFrame(tick);
+}
+function roll(on) { rolling = on; if (on) awake(); buttons(); }
+function toggleRoll() {
+  if (state !== 'idle' && state !== 'recording') return;
+  if (!rolling && y >= $('text').offsetHeight) y = 0;
+  roll(!rolling);
+}
+let drag = null;
+$('prompt').onpointerdown = e => { drag = {y: e.clientY, from: y, moved: false, was: rolling}; $('prompt').setPointerCapture(e.pointerId); };
+$('prompt').onpointermove = e => {
+  if (!drag) return;
+  if (Math.abs(e.clientY - drag.y) > 8) { drag.moved = true; rolling = false; }
+  if (drag.moved) { y = drag.from + drag.y - e.clientY; place(); }
+};
+$('prompt').onpointerup = () => { const d = drag; drag = null; if (!d) return; if (d.moved) roll(d.was); else toggleRoll(); };
+$('prompt').onpointercancel = () => { const d = drag; drag = null; if (d?.moved) roll(d.was); };
+$('prompt').addEventListener('wheel', e => { y += e.deltaY; place(); }, {passive: true});
+new ResizeObserver(place).observe($('prompt'));
+new ResizeObserver(() => { if (state === 'review') buttons(); }).observe($('foot'));
+
+async function awake() {
+  try { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); } catch {}
+}
+
+// ---------- storage: every second of video goes to the phone as it is recorded ----------
+const db = new Promise((ok, no) => {
+  const q = indexedDB.open('prompter', 1);
+  q.onupgradeneeded = () => { q.result.createObjectStore('takes', {keyPath: 'id'}); q.result.createObjectStore('chunks'); };
+  q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error);
+});
+db.catch(() => {});
+async function tx(store, mode, fn) {
+  const d = await db;
+  return new Promise((ok, no) => {
+    const t = d.transaction(store, mode), q = fn(t.objectStore(store));
+    t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error || q.error);
+  });
+}
+const range = id => IDBKeyRange.bound([id, 0], [id, Infinity]);
+const putTake = t => { const {memory, writes, saveFailed, ...row} = t; return tx('takes', 'readwrite', s => s.put(row)); };
+function addChunk(t, blob) {
+  const n = t.count++;
+  t.size += blob.size;
+  t.memory.set(n, blob);
+  t.writes.push(tx('chunks', 'readwrite', s => s.put(blob, [t.id, n])).then(() => { t.memory.delete(n); }, () => { t.saveFailed = true; }));
+}
+async function blobOf(t) {
+  let keys = [], blobs = [];
+  try { [keys, blobs] = await Promise.all([tx('chunks', 'readonly', s => s.getAllKeys(range(t.id))), tx('chunks', 'readonly', s => s.getAll(range(t.id)))]); }
+  catch (e) { if (!t.memory?.size) throw e; }
+  const all = new Map(keys.map((k, i) => [k[1], blobs[i]]));
+  for (const [n, b] of t.memory || []) all.set(n, b);
+  return new Blob([...all].sort((a, b) => a[0] - b[0]).map(p => p[1]), {type: t.type});
+}
+
+// ---------- camera ----------
+// A phone can claim a format and still write a file with no picture, so each is tried with a short clip.
+const FORMATS = ['video/mp4;codecs=avc1.640033,mp4a.40.2','video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=h264,opus','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+// Chrome only hands over MP4 data at key frames: one a second keeps the stored copy up to date.
+const options = type => ({mimeType: type, videoKeyFrameIntervalDuration: 1000, videoBitsPerSecond: $('quality').value === 'best' ? 12e6 : 4e6, audioBitsPerSecond: 128000});
+async function works(type) {
+  const parts = [];
+  try {
+    const r = new MediaRecorder(stream, options(type));
+    r.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+    const done = new Promise(ok => { r.onstop = ok; });
+    r.start();
+    await wait(1200);
+    if (r.state !== 'inactive') r.stop();
+    await Promise.race([done, wait(3000)]);
+  } catch { return false; }
+  if (!parts.length) return false;
+  const v = document.createElement('video'), url = URL.createObjectURL(new Blob(parts, {type: type.split(';')[0]}));
+  v.muted = v.playsInline = true; v.preload = 'auto';
+  const ok = await Promise.race([new Promise(r => {
+    v.onloadedmetadata = v.onloadeddata = v.onresize = () => { if (v.videoWidth) r(true); };
+    v.onerror = () => r(false);
+    v.src = url; v.load();
+  }), wait(3000)]);
+  v.removeAttribute('src'); URL.revokeObjectURL(url);
+  return !!ok;
+}
+function camOff() { stream?.getTracks().forEach(t => t.stop()); stream = null; format = ''; $('live').srcObject = null; }
+async function camera() {
+  const run = ++camRun;
+  starting = true; buttons(); say('Starting the camera…');
+  try { return await openCamera(run); }
+  catch (e) {
+    if (run !== camRun) return false;
+    camOff();
+    say(e.name === 'NotAllowedError' ? 'The camera or microphone is blocked. Allow both for this site in the browser settings, then try again.'
+      : e.name === 'NotReadableError' ? 'Another app is using the camera. Close it, then try again.'
+      : 'The camera did not start: ' + e.message, true);
+    return false;
+  } finally { if (run === camRun) { starting = false; buttons(); } }
+}
+async function openCamera(run) {
+  camOff();
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('this browser cannot record video. Use Chrome on Android or Safari on iPhone.');
+  const [w, h] = $('quality').value === 'best' ? [1920, 1080] : [1280, 720];
+  // Phones rotate this themselves: holding the phone upright gives a vertical video.
+  const ask = mic => navigator.mediaDevices.getUserMedia({
+    video: {facingMode: facing, width: {ideal: w}, height: {ideal: h}, frameRate: {ideal: 30}},
+    audio: {echoCancellation: false, noiseSuppression: true, autoGainControl: true, ...(mic && {deviceId: {exact: mic}})}
+  });
+  const mic = $('mic').value || saved.mic;
+  let next;
+  try { next = await ask(mic); }
+  catch (e) { if (!mic || e.name !== 'OverconstrainedError' && e.name !== 'NotFoundError') throw e; next = await ask(); }
+  if (run !== camRun) { next.getTracks().forEach(t => t.stop()); return false; }
+  stream = next;
+  stream.getVideoTracks()[0].onended = () => { if (state === 'recording') stop('The camera was interrupted, so the take was stopped and kept.'); buttons(); };
+  $('live').srcObject = stream;
+  $('live').className = facing === 'user' ? 'front' : '';
+  $('live').play().catch(() => {});
+  const mics = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId);
+  $('mic').replaceChildren(new Option('Phone decides', ''), ...mics.map((d, i) => new Option(d.label || 'Microphone ' + (i + 1), d.deviceId)));
+  if (mics.some(d => d.deviceId === mic)) $('mic').value = mic;
+  say('Testing the camera…');
+  const can = FORMATS.filter(f => MediaRecorder.isTypeSupported(f));
+  let found = '';
+  for (const f of can) {
+    const ok = await works(f);
+    if (run !== camRun) return false;
+    if (ok) { found = f; break; }
+  }
+  if (!found && !can.length) throw new Error('this browser has no video format it can record.');
+  format = found || can[0];
+  awake();
+  say(found ? 'Ready.' : 'The test clip could not be checked. Record a few seconds and watch it back before a real take.', !found);
+  return true;
+}
+const live = () => stream?.active && stream.getVideoTracks()[0].readyState === 'live' && format;
+
+// ---------- recording ----------
+async function record() {
+  if (state !== 'idle' || starting) return;
+  if (!live()) { await camera(); return; }
+  state = 'counting'; rolling = false; y = 0; place(); buttons(); say('');
+  navigator.storage?.persist?.().catch(() => {});
+  for (let n = +$('delay').value; n > 0 && state === 'counting'; n--) {
+    $('count').hidden = false; $('count').textContent = n;
+    await wait(1000);
+  }
+  $('count').hidden = true;
+  if (state !== 'counting' || !live()) { state = 'idle'; buttons(); return; }
+  const d = new Date(), p = n => String(n).padStart(2, '0'), type = format.split(';')[0];
+  const t = {id: Date.now(), type, size: 0, seconds: 0, count: 0, saved: false, memory: new Map(), writes: [],
+    name: `Take ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}.${type.includes('mp4') ? 'mp4' : 'webm'}`};
+  try {
+    recorder = new MediaRecorder(stream, options(format));
+    recorder.ondataavailable = e => { if (e.data.size) addChunk(t, e.data); };
+    recorder.onerror = e => stop('The recorder stopped early: ' + (e.error?.message || 'unknown problem') + '.');
+    recorder.onstop = () => finish(t);
+    recorder.start(1000);
+  } catch (e) { state = 'idle'; buttons(); say('Recording did not start: ' + e.message, true); return; }
+  current = t;
+  putTake(t).catch(() => { t.saveFailed = true; });
+  state = 'recording'; startedAt = performance.now();
+  timer = setInterval(() => {
+    t.seconds = (performance.now() - startedAt) / 1000;
+    $('rec').textContent = 'Stop ' + clock(t.seconds);
+    if (t.saveFailed) say('The phone is not storing this take. Stop, then save it straight away.', true);
+  }, 250);
+  roll(true);
+}
+let why = '';
+function stop(reason) {
+  if (state === 'counting') { state = 'cancelled'; return; }
+  if (state !== 'recording') return;
+  why = typeof reason === 'string' ? reason : '';
+  current.seconds = (performance.now() - startedAt) / 1000;
+  state = 'finishing'; clearInterval(timer); rolling = false; buttons();
+  if (recorder.state !== 'inactive') recorder.stop();
+}
+async function finish(t) {
+  if (state === 'recording') { t.seconds = (performance.now() - startedAt) / 1000; why = 'The recording was interrupted, so the take was stopped and kept.'; }
+  clearInterval(timer); rolling = false; state = 'finishing'; buttons();
+  await Promise.all(t.writes);
+  if (!t.size) { state = 'idle'; buttons(); say('Nothing was recorded. Try again.', true); tx('takes', 'readwrite', s => s.delete(t.id)).catch(() => {}); return; }
+  await putTake(t).catch(() => { t.saveFailed = true; });
+  const note = why; why = '';
+  await watch(t);
+  if (note) say(note, true);
+}
+
+// ---------- watching and saving a take ----------
+let file = null, url = '';
+async function watch(t) {
+  let blob;
+  try { blob = await blobOf(t); } catch (e) { state = 'idle'; buttons(); say('That take could not be opened: ' + e.message, true); return; }
+  if (!blob.size) { state = 'idle'; buttons(); say('That take is empty.', true); return; }
+  current = t; state = 'review';
+  if (url) URL.revokeObjectURL(url);
+  file = new File([blob], t.name, {type: t.type}); url = URL.createObjectURL(file);
+  $('review').onloadedmetadata = () => { if (!$('review').videoWidth) say('This take has sound but no picture.', true); };
+  $('review').src = url;
+  say(`${mb(blob.size)}${t.seconds ? ', ' + clock(t.seconds) : ''}. ${t.saveFailed ? 'Save it now: it is not in this browser\'s storage.' : t.saved ? 'Saved before.' : 'Not saved to the phone yet.'}`, t.saveFailed);
+  buttons();
+}
+function leave() {
+  $('review').pause(); $('review').removeAttribute('src'); $('review').load();
+  URL.revokeObjectURL(url); url = ''; file = null; current = null;
+  state = 'idle'; y = 0; place(); say(live() ? 'Ready.' : ''); buttons();
+}
+async function markSaved(t) { t.saved = true; await putTake(t).catch(() => {}); buttons(); }
+$('save').onclick = () => {
+  const a = document.createElement('a');
+  a.href = url; a.download = current.name; document.body.append(a); a.click(); a.remove();
+  say('Sent to Downloads. Check it is there before you delete the take here.');
+  markSaved(current);
+};
+$('share').onclick = async () => {
+  const t = current;
+  try { await navigator.share({files: [file]}); say('Shared. Check it arrived before you delete the take here.'); markSaved(t); }
+  catch (e) { if (e.name !== 'AbortError') say('The phone would not share this one, often because it is too big. Use Save to phone instead.', true); }
+};
+async function remove(t) {
+  if (!confirm(t.saved ? 'Delete this take from the browser? The copy you saved is not touched.' : 'Delete this take? It has NOT been saved to the phone.')) return false;
+  try { await tx('chunks', 'readwrite', s => s.delete(range(t.id))); await tx('takes', 'readwrite', s => s.delete(t.id)); }
+  catch (e) { say('It could not be deleted: ' + e.message, true); return false; }
+  return true;
+}
+$('del').onclick = async () => { if (await remove(current)) { leave(); count(); } };
+$('back').onclick = () => {
+  if (current.saveFailed && !current.saved && !confirm('This take is not stored anywhere. Leave and lose it?')) return;
+  leave(); count();
+};
+
+async function count() {
+  try { const n = await tx('takes', 'readonly', s => s.count()); $('openTakes').textContent = n ? `Takes (${n})` : 'Takes'; } catch {}
+}
+async function takes() {
+  let rows = [];
+  try { rows = (await tx('takes', 'readonly', s => s.getAll())).reverse(); } catch (e) { $('space').textContent = 'This browser is not letting the page store takes: ' + e.message; }
+  // A take cut off by a crash never had its final size written: read it from its pieces.
+  for (const t of rows) if (!t.size) {
+    const b = await blobOf(t).catch(() => null);
+    if (b?.size) { t.size = b.size; t.recovered = true; await putTake(t).catch(() => {}); }
+  }
+  $('list').replaceChildren(...rows.map(t => {
+    const li = document.createElement('li'), s = document.createElement('span'), m = document.createElement('small'), open = document.createElement('button');
+    s.textContent = t.name;
+    m.textContent = [mb(t.size), t.seconds ? clock(t.seconds) : '', t.recovered ? 'recovered' : '', t.saved ? 'saved' : 'not saved yet'].filter(Boolean).join(', ');
+    s.append(m); open.textContent = 'Open';
+    open.onclick = () => { $('takesBox').close(); watch(t); };
+    li.append(s, open); return li;
+  }));
+  try {
+    const e = await navigator.storage.estimate();
+    $('space').textContent = `${rows.length ? '' : 'No takes yet. '}Room here for about ${mb(e.quota - e.usage)} more.`;
+  } catch { if (!rows.length) $('space').textContent = 'No takes yet.'; }
+}
+
+// ---------- buttons ----------
+function buttons() {
+  const review = state === 'review', busy = state !== 'idle' && !review, on = live();
+  $('shoot').hidden = $('prompt').hidden = review;
+  $('extra').hidden = review || state === 'counting' || state === 'finishing';
+  $('after').hidden = $('review').hidden = !review;
+  $('rec').disabled = starting || state === 'finishing';
+  if (state !== 'recording') $('rec').textContent = state === 'counting' ? 'Cancel' : state === 'finishing' ? 'Finishing…' : starting ? 'Starting…' : on ? 'Record' : 'Start camera';
+  $('openScript').disabled = $('openTakes').disabled = busy;
+  $('swap').hidden = busy || !on;
+  $('rewind').hidden = busy;
+  $('scroll').textContent = rolling ? 'Pause text' : state === 'recording' || y > 0 ? 'Resume text' : 'Rehearse';
+  $('share').hidden = !(file && navigator.canShare?.({files: [file]}));
+  $('review').style.height = review ? `calc(100% - ${$('foot').offsetHeight}px)` : '';
+}
+$('rec').onclick = () => state === 'idle' ? record() : stop();
+$('scroll').onclick = toggleRoll;
+$('rewind').onclick = () => { y = 0; place(); buttons(); };
+$('swap').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; persist(); camera(); };
+for (const k of ['quality','mic']) $(k).addEventListener('change', () => { if (stream) camera(); });
+$('openScript').onclick = () => { roll(false); $('scriptBox').showModal(); };
+$('openTakes').onclick = () => { roll(false); $('takesBox').showModal(); takes(); };
+for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
+for (const d of document.querySelectorAll('dialog')) d.addEventListener('close', layout);
+
+// Leaving the app or taking a call cuts the camera: stop cleanly and keep what there is.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { if (state === 'recording') stop('You left the page, so the take was stopped and kept.'); else if (state === 'counting') stop(); }
+  else { if (stream && !live()) { camOff(); if (state === 'idle') say('Tap Start camera to carry on.'); } else if (stream) awake(); buttons(); }
+});
+screen.orientation?.addEventListener?.('change', () => { if (state === 'recording') stop('The phone was turned, so the take was stopped and kept.'); });
+addEventListener('beforeunload', e => { if (state === 'recording' || state === 'finishing' || current?.saveFailed && !current.saved) e.preventDefault(); });
+
+layout(); buttons(); count(); say('Tap Start camera and allow the camera and microphone.');
+requestAnimationFrame(t => { last = t; tick(t); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
